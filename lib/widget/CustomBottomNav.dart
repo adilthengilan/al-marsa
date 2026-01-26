@@ -20,7 +20,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
   final List<Widget> screens = [
     DashboardPage(),
     shops_page(),
-    Branch_Page(),
+    CollectionsPage(),
     SettingsPage(),
   ];
 
@@ -38,7 +38,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
     Icons.settings,
   ];
 
-  final List<String> labels = ['Dashboard', 'Shops', 'Analytics', 'Settings'];
+  final List<String> labels = ['Dashboard', 'Shops', 'Collection', 'Settings'];
 
   @override
   void initState() {

@@ -1,13 +1,15 @@
 import 'dart:io';
 
+import 'package:cloudinary_public/cloudinary_public.dart';
 import 'package:daily_sales/controller/shop_services.dart';
 import 'package:daily_sales/model/sale_models.dart';
 import 'package:daily_sales/model/shop_models.dart';
 import 'package:daily_sales/widget/bill_image_dialog.dart.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:flutter/foundation.dart';
+import 'package:dio/dio.dart';
 
 class SalesPage extends StatefulWidget {
   final Shop shop;
@@ -25,11 +27,18 @@ class _SalesPageState extends State<SalesPage>
   DateTime _selectedDate = DateTime.now();
   String _paymentFilter = 'all'; // 'all', 'paid', 'due'
   String _sortOrder = 'newest';
-  final _tabcontroller = 0;
+
+  // Cloudinary configuration
+  late CloudinaryPublic cloudinary;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+
+    // Initialize Cloudinary
+    // Replace with your cloud name from Cloudinary dashboard
+    cloudinary = CloudinaryPublic('dd2kq0nhh', 'images', cache: false);
   }
 
   @override
@@ -59,7 +68,8 @@ class _SalesPageState extends State<SalesPage>
       floatingActionButton: _buildFloatingActionButton(widget.shop.id),
     );
   }
- Widget _buildHeader() {
+
+  Widget _buildHeader() {
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -149,7 +159,8 @@ class _SalesPageState extends State<SalesPage>
       ),
     );
   }
-Widget _buildTabBar() {
+
+  Widget _buildTabBar() {
     return Container(
       margin: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -205,7 +216,8 @@ Widget _buildTabBar() {
       ),
     );
   }
-   Widget _buildDailySales() {
+
+  Widget _buildDailySales() {
     return Column(
       children: [
         _buildTodaySummary(),
@@ -228,6 +240,7 @@ Widget _buildTabBar() {
       ],
     );
   }
+
   Widget _buildTodaySummary() {
     return StreamBuilder<List<Branch_Sale>>(
       stream: _shopService.getSalesForShop(widget.shop.id),
@@ -294,6 +307,7 @@ Widget _buildTabBar() {
       },
     );
   }
+
   Widget _buildSummaryCard(
     String title,
     String value,
@@ -557,18 +571,24 @@ Widget _buildTabBar() {
                 sale.date.month == today.month &&
                 sale.date.day == today.day;
           }).toList();
+        } else {
+          // For history tab, filter by selected date
+          sales = sales.where((sale) {
+            return sale.date.year == _selectedDate.year &&
+                sale.date.month == _selectedDate.month &&
+                sale.date.day == _selectedDate.day;
+          }).toList();
         }
-        // else {
-        //   sales = sales.where((sale) {
-        //     return sale.date.year == _selectedDate.year &&
-        //         sale.date.month == _selectedDate.month &&
-        //         sale.date.day == _selectedDate.day;
-        //   }).toList();
-        // }
 
         // Filter by payment status
         if (_paymentFilter != 'all') {
-          sales = sales.where((sale) => sale.isPaid == _paymentFilter).toList();
+          sales = sales.where((sale) {
+            if (_paymentFilter == 'paid') {
+              return sale.isPaid == true;
+            } else {
+              return sale.isPaid == false;
+            }
+          }).toList();
         }
 
         // Sort
@@ -607,6 +627,7 @@ Widget _buildTabBar() {
           sale.paymentMethod,
           sale.isPaid,
           sale.shopId,
+          existingImages: sale.billImages,
         );
       },
       child: TweenAnimationBuilder(
@@ -787,28 +808,57 @@ Widget _buildTabBar() {
                         ),
                       ),
                       SizedBox(height: 12),
-
                       Row(
                         children: [
                           // VIEW BILL BUTTON
-                          InkWell(
-                            onTap: () {
-                              showBillImagesDialog(context, sale.id);
-                            },
-                            child: Container(
-                              margin: EdgeInsets.all(10),
-                              padding: EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.blue,
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                'View Bill',
-                                style: TextStyle(color: Colors.white),
+                          if (sale.billImages != null &&
+                              sale.billImages!.isNotEmpty)
+                            InkWell(
+                              onTap: () {
+                                showBillImagesDialog(context, sale.id);
+                              },
+                              child: Container(
+                                margin: EdgeInsets.only(right: 10),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Color(0xFF2196F3),
+                                      Color(0xFF1976D2),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.blue.withOpacity(0.3),
+                                      blurRadius: 8,
+                                      offset: Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.image,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'View Bill',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-
                           // DELETE BUTTON
                           InkWell(
                             onTap: () => _confirmDeleteSale(
@@ -817,15 +867,40 @@ Widget _buildTabBar() {
                               sale.id,
                             ),
                             child: Container(
-                              margin: EdgeInsets.all(10),
-                              padding: EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.red,
-                                borderRadius: BorderRadius.circular(5),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
                               ),
-                              child: Text(
-                                'Delete',
-                                style: TextStyle(color: Colors.white),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [Colors.red[400]!, Colors.red[600]!],
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.red.withOpacity(0.3),
+                                    blurRadius: 8,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline,
+                                    color: Colors.white,
+                                    size: 16,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Delete',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -993,555 +1068,1045 @@ Widget _buildTabBar() {
     }
   }
 
-  // void _showAddSaleDialog(BuildContext context) {
-  //   // Your add sale dialog implementation
-  //   // This would show a form with fields:
-  //   // - Product Name
-  //   // - Price
-  //   // - Payment Status (Paid/Due)
-  //   // - Payment Method (Cash/Bank)
-  //   // - Date
-  // }
-}
+  /// Upload image to Cloudinary and return the secure URL
+  Future<String?> _uploadImageToCloudinary(XFile image) async {
+    try {
+      debugPrint('Starting upload for: ${image.path}');
 
-// Sample models (adjust according to your actual models)
-// class Shop {
-//   final String id;
-//   final String name;
-//   final String location;
-//   final String phone;
+      final bytes = await image.readAsBytes();
 
-//   Shop({
-//     required this.id,
-//     required this.name,
-//     required this.location,
-//     required this.phone,
-//   });
-// }
+      final formData = FormData.fromMap({
+        'file': MultipartFile.fromBytes(bytes, filename: image.name),
+        'upload_preset': 'flutter_unsigned', // 🔴 CHANGE THIS
+      });
 
-// class Sale {
-//   final String id;
-//   final String productName;
-//   final double price;
-//   final String paymentStatus; // 'paid' or 'due'
-//   final String paymentMethod; // 'cash' or 'bank'
-//   final DateTime date;
+      final dio = Dio();
 
-//   Sale({
-//     required this.id,
-//     required this.productName,
-//     required this.price,
-//     required this.paymentStatus,
-//     required this.paymentMethod,
-//     required this.date,
-//   });
-// }
+      final response = await dio.post(
+        'https://api.cloudinary.com/v1_1/dd2kq0nhh/image/upload', // 🔴 CHANGE THIS
+        data: formData,
+      );
 
-// class ShopService {
-//   Stream<List<Sale>> getSalesForShop(String shopId) {
-//     // Your implementation to fetch sales from database
-//     return Stream.value([]);
-//   }
-// }
+      final secureUrl = response.data['secure_url'];
 
-// 🔹 Example empty-state builder
-Widget _buildEmptyState(BuildContext context) {
-  return Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.receipt_long, size: 64, color: Colors.grey),
-        const SizedBox(height: 12),
-        Text(
-          'No sales found for this shop',
-          style: TextStyle(color: Colors.grey[600], fontSize: 16),
-        ),
-      ],
-    ),
-  );
-}
+      if (secureUrl == null || secureUrl.toString().isEmpty) {
+        debugPrint('❌ Cloudinary secure_url missing');
+        return null;
+      }
 
-// 🔹 Example sale card
-Widget _buildSaleCard(BuildContext context, Branch_Sale sale) {
-  return Card(
-    elevation: 3,
-    margin: const EdgeInsets.symmetric(vertical: 8),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    child: ListTile(
-      title: Text(sale.productName),
-      subtitle: Text('Amount: AED ${sale.amount}'),
-      trailing: Text(
-        sale.date.toString().split(' ')[0],
-        style: const TextStyle(color: Colors.grey),
-      ),
-    ),
-  );
-}
-void _showAddSaleDialog(BuildContext context, String shopId) {
-  final productController = TextEditingController();
-  final amountController = TextEditingController();
-  List<XFile> billImages = []; // ← Must stay here
-  final ImagePicker _picker = ImagePicker();
-  DateTime selectedDate = DateTime.now();
-  String paymentMethod = 'cash';
-  bool isPaid = true;
-  final formKey = GlobalKey<FormState>();
+      debugPrint('✅ Uploaded: $secureUrl');
+      return secureUrl;
+    } catch (e, st) {
+      debugPrint('🔥 Cloudinary upload error: $e');
+      debugPrint('🔥 Stack: $st');
+      return null;
+    }
+  }
 
-  showDialog(
-    context: context,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.blue[100],
-                    borderRadius: BorderRadius.circular(10),
+  void _showAddSaleDialog(BuildContext context, String shopId) {
+    final productController = TextEditingController();
+    final amountController = TextEditingController();
+    final ImagePicker picker = ImagePicker();
+
+    List<XFile> billImages = [];
+    DateTime selectedDate = DateTime.now();
+    String paymentMethod = 'cash';
+    bool isPaid = true;
+    bool isUploading = false;
+
+    final formKey = GlobalKey<FormState>();
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+
+              // ---------- TITLE ----------
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.blue[100],
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.add_shopping_cart,
+                      color: Colors.blue[700],
+                    ),
                   ),
-                  child: Icon(Icons.add_shopping_cart, color: Colors.blue[700]),
-                ),
-                const SizedBox(width: 12),
-                const Text('Add New Sale'),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Product Name
-                    TextFormField(
-                      controller: productController,
-                      decoration: InputDecoration(
-                        labelText: 'Product Name',
-                        prefixIcon: const Icon(
-                          Icons.shopping_bag,
-                          color: Colors.blue,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                      validator: (value) =>
-                          value?.isEmpty ?? true ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 16),
-                    // Amount
-                    TextFormField(
-                      controller: amountController,
-                      decoration: InputDecoration(
-                        labelText: 'Amount',
-                        prefixIcon: const Icon(
-                          Icons.attach_money,
-                          color: Colors.blue,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                      keyboardType: TextInputType.number,
-                      validator: (value) {
-                        if (value?.isEmpty ?? true) return 'Required';
-                        if (double.tryParse(value!) == null)
-                          return 'Enter valid amount';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    // Date
-                    InkWell(
-                      onTap: () async {
-                        final date = await showDatePicker(
-                          context: context,
-                          initialDate: selectedDate,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime.now(),
-                        );
-                        if (date != null) {
-                          setDialogState(() {
-                            selectedDate = date;
-                          });
-                        }
-                      },
-                      child: InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: 'Date',
-                          prefixIcon: const Icon(
-                            Icons.calendar_today,
-                            color: Colors.blue,
+                  const SizedBox(width: 12),
+                  const Text('Add New Sale'),
+                ],
+              ),
+
+              // ---------- CONTENT (CRITICAL FIX) ----------
+              content: SizedBox(
+                width: double.maxFinite,
+                height: 520, // ⭐ FIX for intrinsic viewport crash
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      children: [
+                        // Product Name
+                        TextFormField(
+                          controller: productController,
+                          enabled: !isUploading,
+                          decoration: InputDecoration(
+                            labelText: 'Product Name',
+                            prefixIcon: const Icon(Icons.shopping_bag),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
                           ),
-                          border: OutlineInputBorder(
+                          validator: (v) =>
+                              v == null || v.isEmpty ? 'Required' : null,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Amount
+                        TextFormField(
+                          controller: amountController,
+                          enabled: !isUploading,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: 'Amount',
+                            prefixIcon: const Icon(Icons.attach_money),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(15),
+                            ),
+                          ),
+                          validator: (v) {
+                            if (v == null || v.isEmpty) return 'Required';
+                            if (double.tryParse(v) == null) {
+                              return 'Enter valid amount';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Date Picker
+                        InkWell(
+                          onTap: isUploading
+                              ? null
+                              : () async {
+                                  final date = await showDatePicker(
+                                    context: context,
+                                    initialDate: selectedDate,
+                                    firstDate: DateTime(2000),
+                                    lastDate: DateTime.now(),
+                                  );
+                                  if (date != null) {
+                                    setDialogState(() {
+                                      selectedDate = date;
+                                    });
+                                  }
+                                },
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: 'Date',
+                              prefixIcon: const Icon(
+                                Icons.calendar_today_outlined,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                            child: Text(
+                              DateFormat('MMM dd, yyyy').format(selectedDate),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Payment Method
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey[300]!),
                             borderRadius: BorderRadius.circular(15),
                           ),
-                        ),
-                        child: Text(
-                          DateFormat('MMM dd, yyyy').format(selectedDate),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Payment Method
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey[300]!),
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Payment Method',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                          Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Radio<String>(
-                                value: 'cash',
-                                groupValue: paymentMethod,
-                                onChanged: (value) {
-                                  setDialogState(() {
-                                    paymentMethod = value!;
-                                  });
-                                },
+                              const Text(
+                                'Payment Method',
+                                style: TextStyle(fontSize: 12),
                               ),
-                              const Text('Cash'),
+                              Row(
+                                children: [
+                                  Radio<String>(
+                                    value: 'cash',
+                                    groupValue: paymentMethod,
+                                    onChanged: isUploading
+                                        ? null
+                                        : (v) => setDialogState(() {
+                                            paymentMethod = v!;
+                                          }),
+                                  ),
+                                  const Text('Cash'),
+                                  const SizedBox(width: 16),
+                                  Radio<String>(
+                                    value: 'bank',
+                                    groupValue: paymentMethod,
+                                    onChanged: isUploading
+                                        ? null
+                                        : (v) => setDialogState(() {
+                                            paymentMethod = v!;
+                                          }),
+                                  ),
+                                  const Text('Bank'),
+                                ],
+                              ),
                             ],
                           ),
-                          Row(
-                            children: [
-                              Radio<String>(
-                                value: 'bank',
-                                groupValue: paymentMethod,
-                                onChanged: (value) {
-                                  setDialogState(() {
-                                    paymentMethod = value!;
-                                  });
-                                },
-                              ),
-                              const Text('Bank'),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Payment Status
-                    SwitchListTile(
-                      title: const Text('Payment Status'),
-                      subtitle: Text(isPaid ? 'Paid' : 'Due'),
-                      value: isPaid,
-                      onChanged: (value) {
-                        setDialogState(() {
-                          isPaid = value;
-                        });
-                      },
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
-                        side: BorderSide(color: Colors.grey[300]!),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Add Bill Image Button
-                    Row(
-                      children: [
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Paid Switch
+                        SwitchListTile(
+                          title: const Text('Payment Status'),
+                          subtitle: Text(isPaid ? 'Paid' : 'Due'),
+                          value: isPaid,
+                          onChanged: isUploading
+                              ? null
+                              : (v) => setDialogState(() {
+                                  isPaid = v;
+                                }),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Add Image Button
                         ElevatedButton.icon(
-                          onPressed: () async {
-                            //  await BranchService().addBillImage(saleId, downloadUrl);
-                            final XFile? image = await _picker.pickImage(
-                              source: ImageSource.gallery,
-                              imageQuality: 70,
-                            );
-                            if (image != null) {
-                              setDialogState(() {
-                                billImages.add(image);
-                              });
-                            }
-                          },
-                          icon: Icon(Icons.add_a_photo),
+                          onPressed: isUploading
+                              ? null
+                              : () async {
+                                  try {
+                                    final image = await picker.pickImage(
+                                      source: ImageSource.gallery,
+                                      imageQuality: 70,
+                                    );
+
+                                    if (image != null) {
+                                      setDialogState(() {
+                                        billImages.add(image);
+                                      });
+                                    }
+                                  } catch (e, st) {
+                                    debugPrint('❌ Image pick error: $e');
+                                    debugPrint('Stack: $st');
+                                  }
+                                },
+                          icon: const Icon(Icons.add_a_photo),
                           label: const Text('Add Bill Image'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                          ),
                         ),
+
+                        const SizedBox(height: 12),
+
+                        // Image Preview
+                        if (billImages.isNotEmpty)
+                          SizedBox(
+                            height: 100,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: billImages.length,
+                              itemBuilder: (context, index) {
+                                return Stack(
+                                  children: [
+                                    Container(
+                                      margin: const EdgeInsets.all(8),
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: Colors.blue),
+                                        image: DecorationImage(
+                                          image: FileImage(
+                                            File(billImages[index].path),
+                                          ),
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 0,
+                                      right: 0,
+                                      child: GestureDetector(
+                                        onTap: isUploading
+                                            ? null
+                                            : () {
+                                                setDialogState(() {
+                                                  billImages.removeAt(index);
+                                                });
+                                              },
+                                        child: const CircleAvatar(
+                                          radius: 10,
+                                          backgroundColor: Colors.red,
+                                          child: Icon(
+                                            Icons.close,
+                                            size: 12,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+
+                        // Uploading Indicator
+                        if (isUploading)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Column(
+                              children: [
+                                CircularProgressIndicator(),
+                                SizedBox(height: 8),
+                                Text('Uploading images...'),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    // Image Preview
-                    if (billImages.isNotEmpty)
-                      SizedBox(
-                        height: 100,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: billImages.length,
-                          itemBuilder: (context, index) {
-                            return Stack(
-                              children: [
-                                Container(
-                                  margin: const EdgeInsets.all(8),
-                                  width: 100,
-                                  height: 100,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    image: DecorationImage(
-                                      image: FileImage(
-                                        File(billImages[index].path),
+                  ),
+                ),
+              ),
+
+              // ---------- ACTIONS ----------
+              actions: [
+                TextButton(
+                  onPressed: isUploading ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  child: Text(isUploading ? 'Uploading...' : 'Add Sale'),
+                  onPressed: isUploading
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+
+                          setDialogState(() => isUploading = true);
+
+                          try {
+                            // ---- Upload Images SAFELY ----
+                            final List<String> uploadedUrls = [];
+
+                            for (final image in billImages) {
+                              final url = await _uploadImageToCloudinary(image);
+
+                              if (url == null) {
+                                setDialogState(() => isUploading = false);
+
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Image upload failed. Try again.',
                                       ),
-                                      fit: BoxFit.cover,
+                                      backgroundColor: Colors.red,
                                     ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 0,
-                                  right: 0,
-                                  child: GestureDetector(
-                                    onTap: () {
-                                      setDialogState(() {
-                                        billImages.removeAt(index);
-                                      });
-                                    },
-                                    child: Container(
-                                      decoration: const BoxDecoration(
-                                        color: Colors.red,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      padding: const EdgeInsets.all(4),
-                                      child: const Icon(
-                                        Icons.close,
-                                        size: 16,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                  );
+                                }
+                                return; // 🚫 STOP SAVE
+                              }
+
+                              uploadedUrls.add(url);
+                            }
+
+                            final sale = Branch_Sale(
+                              id: '',
+                              shopId: shopId,
+                              productName: productController.text.trim(),
+                              amount: double.parse(amountController.text),
+                              date: selectedDate,
+                              paymentMethod: paymentMethod,
+                              isPaid: isPaid,
+                              billImages: uploadedUrls,
                             );
-                          },
-                        ),
-                      ),
-                  ],
+
+                            await _shopService.addSale(sale);
+
+                            setDialogState(() => isUploading = false);
+
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Sale added successfully!'),
+                                  backgroundColor: Colors.green,
+                                ),
+                              );
+                            }
+                          } catch (e, st) {
+                            debugPrint('🔥 Add sale error: $e');
+                            debugPrint('Stack: $st');
+
+                            setDialogState(() => isUploading = false);
+
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Error: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          }
+                        },
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () async {
-                  if (formKey.currentState!.validate()) {
-                    final _shopService = BranchService();
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 
-                    // Upload images to Firebase Storage
-                    List<String> uploadedUrls = [];
-                    for (var image in billImages) {
-                      final fileName =
-                          '${DateTime.now().millisecondsSinceEpoch}.jpg';
-                      final ref = FirebaseStorage.instance.ref().child(
-                        'sales_bills/$fileName',
-                      );
-                      try {
-                        // Upload file
-                        await ref.putFile(File(image.path));
+  void _showEditSaleDialog(
+    BuildContext context,
+    id,
+    name,
+    amount,
+    date,
+    method,
+    paid,
+    shopId, {
+    List<String>? existingImages,
+  }) {
+    final productController = TextEditingController(text: name);
+    final amountController = TextEditingController(text: amount.toString());
+    DateTime selectedDate = date;
+    String paymentMethod = method;
+    bool isPaid = paid;
+    final formKey = GlobalKey<FormState>();
 
-                        // Get the download URL
-                        final url = await ref.getDownloadURL();
-                        uploadedUrls.add(url);
-                      } catch (e) {
-                        print('Error uploading image: $e');
-                      }
-                    }
+    // Current images from Cloudinary
+    List<String> currentImages = List<String>.from(existingImages ?? []);
 
-                    final sale = Branch_Sale(
-                      id: '',
-                      shopId: shopId,
-                      productName: productController.text,
-                      amount: double.parse(amountController.text),
-                      date: selectedDate,
-                      paymentMethod: paymentMethod,
-                      isPaid: isPaid,
-                      billImages: uploadedUrls, // new field
-                    );
-                    await _shopService.addSale(sale);
-                    if (context.mounted) Navigator.pop(context);
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[700],
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+    // New images to upload
+    List<XFile> newImages = [];
+    final ImagePicker _picker = ImagePicker();
+
+    // Images marked for deletion
+    List<String> imagesToDelete = [];
+
+    bool isUploading = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false, // Prevent dismissing while uploading
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.blue[100],
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Text('Add Sale'),
+                child: Icon(Icons.edit, color: Colors.blue[700]),
               ),
+              const SizedBox(width: 12),
+              const Text('Edit Sale'),
             ],
-          );
-        },
-      );
-    },
-  );
-}
-
-void _showEditSaleDialog(
-  BuildContext context,
-  id,
-  name,
-  amount,
-  date,
-  method,
-  paid,
-  shopId,
-) {
-  final productController = TextEditingController(text: name);
-  final amountController = TextEditingController(text: amount.toString());
-  DateTime selectedDate = date;
-  String paymentMethod = method;
-  bool isPaid = paid;
-  final formKey = GlobalKey<FormState>();
-
-  showDialog(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setDialogState) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Edit Sale'),
-        content: SingleChildScrollView(
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: productController,
-                  decoration: InputDecoration(
-                    labelText: 'Product Name',
-                    prefixIcon: const Icon(Icons.shopping_bag),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                  ),
-                  validator: (value) =>
-                      value?.isEmpty ?? true ? 'Required' : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: amountController,
-                  decoration: InputDecoration(
-                    labelText: 'Amount',
-                    prefixIcon: const Icon(Icons.attach_money),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                  ),
-                  keyboardType: TextInputType.number,
-                  validator: (value) {
-                    if (value?.isEmpty ?? true) return 'Required';
-                    if (double.tryParse(value!) == null) {
-                      return 'Enter valid amount';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                InkWell(
-                  onTap: () async {
-                    final date = await showDatePicker(
-                      context: context,
-                      initialDate: selectedDate,
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now(),
-                    );
-                    if (date != null) {
-                      setDialogState(() {
-                        selectedDate = date;
-                      });
-                    }
-                  },
-                  child: InputDecorator(
+          ),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: productController,
+                    enabled: !isUploading,
                     decoration: InputDecoration(
-                      labelText: 'Date',
-                      prefixIcon: const Icon(Icons.calendar_today),
+                      labelText: 'Product Name',
+                      prefixIcon: const Icon(Icons.shopping_bag),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(15),
                       ),
                     ),
-                    child: Text(
-                      DateFormat('MMM dd, yyyy').format(selectedDate),
+                    validator: (value) =>
+                        value?.isEmpty ?? true ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: amountController,
+                    enabled: !isUploading,
+                    decoration: InputDecoration(
+                      labelText: 'Amount',
+                      prefixIcon: const Icon(Icons.attach_money),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                    ),
+                    keyboardType: TextInputType.number,
+                    validator: (value) {
+                      if (value?.isEmpty ?? true) return 'Required';
+                      if (double.tryParse(value!) == null) {
+                        return 'Enter valid amount';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  InkWell(
+                    onTap: isUploading
+                        ? null
+                        : () async {
+                            final date = await showDatePicker(
+                              context: context,
+                              initialDate: selectedDate,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime.now(),
+                            );
+                            if (date != null) {
+                              setDialogState(() {
+                                selectedDate = date;
+                              });
+                            }
+                          },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Date',
+                        prefixIcon: const Icon(Icons.calendar_today),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      child: Text(
+                        DateFormat('MMM dd, yyyy').format(selectedDate),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey[300]!),
-                    borderRadius: BorderRadius.circular(15),
+                  const SizedBox(height: 16),
+                  Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.grey[300]!),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Payment Method',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: RadioListTile<String>(
+                                title: const Text('Cash'),
+                                value: 'cash',
+                                groupValue: paymentMethod,
+                                onChanged: isUploading
+                                    ? null
+                                    : (value) {
+                                        setDialogState(() {
+                                          paymentMethod = value!;
+                                        });
+                                      },
+                              ),
+                            ),
+                            Expanded(
+                              child: RadioListTile<String>(
+                                title: const Text('Bank'),
+                                value: 'bank',
+                                groupValue: paymentMethod,
+                                onChanged: isUploading
+                                    ? null
+                                    : (value) {
+                                        setDialogState(() {
+                                          paymentMethod = value!;
+                                        });
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Payment Method',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: RadioListTile<String>(
-                              title: const Text('Cash'),
-                              value: 'cash',
-                              groupValue: paymentMethod,
-                              onChanged: (value) {
-                                setDialogState(() {
-                                  paymentMethod = value!;
-                                });
-                              },
+                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    title: const Text('Payment Status'),
+                    subtitle: Text(isPaid ? 'Paid' : 'Due'),
+                    value: isPaid,
+                    onChanged: isUploading
+                        ? null
+                        : (value) {
+                            setDialogState(() {
+                              isPaid = value;
+                            });
+                          },
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                      side: BorderSide(color: Colors.grey[300]!),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // BILL IMAGES SECTION
+                  Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.grey[300]!),
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Bill Images',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.black87,
+                              ),
+                            ),
+                            ElevatedButton.icon(
+                              onPressed: isUploading
+                                  ? null
+                                  : () async {
+                                      try {
+                                        final XFile? image = await _picker
+                                            .pickImage(
+                                              source: ImageSource.gallery,
+                                              imageQuality: 70,
+                                            );
+                                        if (image != null) {
+                                          setDialogState(() {
+                                            newImages.add(image);
+                                          });
+                                        }
+                                      } catch (e) {
+                                        print('Error picking image: $e');
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Failed to pick image',
+                                            ),
+                                            backgroundColor: Colors.red,
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: Icon(Icons.add_a_photo, size: 16),
+                              label: const Text('Add'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.blue[700],
+                                foregroundColor: Colors.white,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                textStyle: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Existing Images (from Cloudinary)
+                        if (currentImages.isNotEmpty) ...[
+                          const Text(
+                            'Current Images:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          Expanded(
-                            child: RadioListTile<String>(
-                              title: const Text('Bank'),
-                              value: 'bank',
-                              groupValue: paymentMethod,
-                              onChanged: (value) {
-                                setDialogState(() {
-                                  paymentMethod = value!;
-                                });
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 100,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: currentImages.length,
+                              itemBuilder: (context, index) {
+                                final imageUrl = currentImages[index];
+                                final isMarkedForDeletion = imagesToDelete
+                                    .contains(imageUrl);
+
+                                return Stack(
+                                  children: [
+                                    Container(
+                                      margin: const EdgeInsets.all(8),
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: isMarkedForDeletion
+                                              ? Colors.red
+                                              : Colors.grey[300]!,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Stack(
+                                          children: [
+                                            Image.network(
+                                              imageUrl,
+                                              fit: BoxFit.cover,
+                                              width: 100,
+                                              height: 100,
+                                              loadingBuilder: (context, child, loadingProgress) {
+                                                if (loadingProgress == null) {
+                                                  return child;
+                                                }
+                                                return Center(
+                                                  child: CircularProgressIndicator(
+                                                    value:
+                                                        loadingProgress
+                                                                .expectedTotalBytes !=
+                                                            null
+                                                        ? loadingProgress
+                                                                  .cumulativeBytesLoaded /
+                                                              loadingProgress
+                                                                  .expectedTotalBytes!
+                                                        : null,
+                                                  ),
+                                                );
+                                              },
+                                              errorBuilder:
+                                                  (context, error, stackTrace) {
+                                                    print(
+                                                      'Error loading image: $error',
+                                                    );
+                                                    return Container(
+                                                      color: Colors.grey[300],
+                                                      child: Icon(
+                                                        Icons.broken_image,
+                                                        color: Colors.grey[600],
+                                                      ),
+                                                    );
+                                                  },
+                                            ),
+                                            if (isMarkedForDeletion)
+                                              Container(
+                                                color: Colors.black54,
+                                                child: Center(
+                                                  child: Icon(
+                                                    Icons.delete_forever,
+                                                    color: Colors.white,
+                                                    size: 32,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (!isUploading)
+                                      Positioned(
+                                        top: 0,
+                                        right: 0,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            setDialogState(() {
+                                              if (isMarkedForDeletion) {
+                                                imagesToDelete.remove(imageUrl);
+                                              } else {
+                                                imagesToDelete.add(imageUrl);
+                                              }
+                                            });
+                                          },
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: isMarkedForDeletion
+                                                  ? Colors.orange
+                                                  : Colors.red,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            padding: const EdgeInsets.all(4),
+                                            child: Icon(
+                                              isMarkedForDeletion
+                                                  ? Icons.undo
+                                                  : Icons.close,
+                                              size: 16,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
                               },
                             ),
                           ),
                         ],
+
+                        // New Images (to be uploaded)
+                        if (newImages.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Text(
+                            'New Images to Upload:',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 100,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: newImages.length,
+                              itemBuilder: (context, index) {
+                                return Stack(
+                                  children: [
+                                    Container(
+                                      margin: const EdgeInsets.all(8),
+                                      width: 100,
+                                      height: 100,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: Colors.green,
+                                          width: 2,
+                                        ),
+                                        image: DecorationImage(
+                                          image: FileImage(
+                                            File(newImages[index].path),
+                                          ),
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!isUploading)
+                                      Positioned(
+                                        top: 0,
+                                        right: 0,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            setDialogState(() {
+                                              newImages.removeAt(index);
+                                            });
+                                          },
+                                          child: Container(
+                                            decoration: const BoxDecoration(
+                                              color: Colors.red,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            padding: const EdgeInsets.all(4),
+                                            child: const Icon(
+                                              Icons.close,
+                                              size: 16,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    Positioned(
+                                      bottom: 4,
+                                      right: 4,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.green,
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'NEW',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+
+                        if (currentImages.isEmpty && newImages.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: Text(
+                                'No images attached',
+                                style: TextStyle(
+                                  color: Colors.grey[600],
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  // Upload Progress Indicator
+                  if (isUploading)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Column(
+                        children: [
+                          CircularProgressIndicator(color: Colors.blue),
+                          SizedBox(height: 8),
+                          Text(
+                            'Updating images...',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SwitchListTile(
-                  title: const Text('Payment Status'),
-                  subtitle: Text(isPaid ? 'Paid' : 'Due'),
-                  value: isPaid,
-                  onChanged: (value) {
-                    setDialogState(() {
-                      isPaid = value;
-                    });
-                  },
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(15),
-                    side: BorderSide(color: Colors.grey[300]!),
-                  ),
-                ),
-              ],
+                    ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: isUploading ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isUploading
+                  ? null
+                  : () async {
+                      if (formKey.currentState!.validate()) {
+                        setDialogState(() {
+                          isUploading = true;
+                        });
+
+                        try {
+                          // Upload new images to Cloudinary
+                          List<String> newUploadedUrls = [];
+                          for (var image in newImages) {
+                            final url = await _uploadImageToCloudinary(image);
+                            if (url != null) {
+                              newUploadedUrls.add(url);
+                            } else {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Failed to upload some images',
+                                    ),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              }
+                            }
+                          }
+
+                          // Delete images from Cloudinary if needed
+                          // for (var imageUrl in imagesToDelete) {
+                          //   await _deleteImageFromCloudinary(imageUrl);
+                          // }
+
+                          // Prepare final image list
+                          final remainingImages = currentImages
+                              .where((img) => !imagesToDelete.contains(img))
+                              .toList();
+                          final finalImages = [
+                            ...remainingImages,
+                            ...newUploadedUrls,
+                          ];
+
+                          // Update sale
+                          final updatedSales = Branch_Sale(
+                            id: id,
+                            shopId: shopId,
+                            productName: productController.text,
+                            amount: double.parse(amountController.text),
+                            date: selectedDate,
+                            paymentMethod: paymentMethod,
+                            isPaid: isPaid,
+                            billImages: finalImages,
+                          );
+
+                          await _shopService.updateSale(updatedSales);
+
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 12),
+                                    Text('Sale updated successfully!'),
+                                  ],
+                                ),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          print('Error updating sale: $e');
+                          if (context.mounted) {
+                            setDialogState(() {
+                              isUploading = false;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Error updating sale: $e'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue[700],
+                foregroundColor: Colors.white,
+              ),
+              child: Text(isUploading ? 'Updating...' : 'Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeleteSale(BuildContext context, productName, id) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Delete Sale'),
+        content: Text(
+          'Are you sure you want to delete the sale for "$productName"?',
         ),
         actions: [
           TextButton(
@@ -1550,290 +2115,16 @@ void _showEditSaleDialog(
           ),
           ElevatedButton(
             onPressed: () async {
-              if (formKey.currentState!.validate()) {
-                final updatedSales = Branch_Sale(
-                  id: id,
-                  shopId: shopId,
-                  productName: productController.text,
-                  amount: double.parse(amountController.text),
-                  date: selectedDate,
-                  paymentMethod: paymentMethod,
-                  isPaid: isPaid,
-                );
-                final shopService = BranchService();
-                await shopService.updateSale(updatedSales);
-                if (context.mounted) Navigator.pop(context);
-              }
+              await _shopService.deleteSale(id);
+              if (context.mounted) Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue[700],
+              backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Update'),
+            child: const Text('Delete'),
           ),
         ],
-      ),
-    ),
-  );
-}
-
-void _togglePaymentStatus(Branch_Sale sale) async {
-  final updatedSale = Branch_Sale(
-    id: sale.id,
-    shopId: sale.shopId,
-    productName: sale.productName,
-    amount: sale.amount,
-    date: sale.date,
-    paymentMethod: sale.paymentMethod,
-    isPaid: !sale.isPaid,
-  );
-  final shopService = BranchService();
-  await shopService.updateSale(updatedSale);
-}
-
-void _confirmDeleteSale(BuildContext context, productName, id) {
-  showDialog(
-    context: context,
-    builder: (context) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text('Delete Sale'),
-      content: Text(
-        'Are you sure you want to delete the sale for "${productName}"?',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          onPressed: () async {
-            final _shopService = BranchService();
-            await _shopService.deleteSale(id);
-            if (context.mounted) Navigator.pop(context);
-          },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.red,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Delete'),
-        ),
-      ],
-    ),
-  );
-}Widget _buildAmountInfoItem(
-  String label,
-  String value,
-  IconData icon,
-  Color color,
-) {
-  return Container(
-    padding: EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Colors.white.withOpacity(0.2),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Column(
-      children: [
-        Icon(icon, color: Colors.white, size: 20),
-        SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _buildStatusButton(
-  String label,
-  IconData icon,
-  bool isSelected,
-  Color color,
-  VoidCallback onTap,
-) {
-  return GestureDetector(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: Duration(milliseconds: 300),
-      padding: EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-        gradient: isSelected
-            ? LinearGradient(colors: [color, color.withOpacity(0.8)])
-            : null,
-        color: isSelected ? null : color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isSelected ? color : color.withOpacity(0.3),
-          width: isSelected ? 0 : 2,
-        ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: color.withOpacity(0.3),
-                  blurRadius: 12,
-                  offset: Offset(0, 6),
-                ),
-              ]
-            : [],
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: isSelected ? Colors.white : color, size: 28),
-          SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : color,
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-Widget _buildMethodButton(
-  String label,
-  IconData icon,
-  bool isSelected,
-  VoidCallback onTap,
-) {
-  return GestureDetector(
-    onTap: onTap,
-    child: AnimatedContainer(
-      duration: Duration(milliseconds: 300),
-      padding: EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-        gradient: isSelected
-            ? LinearGradient(colors: [Color(0xFF2196F3), Color(0xFF1976D2)])
-            : null,
-        color: isSelected ? null : Colors.blue[50],
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isSelected ? Colors.blue : Colors.blue.withOpacity(0.3),
-          width: isSelected ? 0 : 2,
-        ),
-        boxShadow: isSelected
-            ? [
-                BoxShadow(
-                  color: Colors.blue.withOpacity(0.3),
-                  blurRadius: 12,
-                  offset: Offset(0, 6),
-                ),
-              ]
-            : [],
-      ),
-      child: Column(
-        children: [
-          Icon(
-            icon,
-            color: isSelected ? Colors.white : Color(0xFF2196F3),
-            size: 28,
-          ),
-          SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: isSelected ? Colors.white : Color(0xFF2196F3),
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-void _updateSale(
-  Branch_Sale sale,
-  String paymentStatus,
-  String paymentMethod,
-  String additionalPayment,
-  BuildContext context,
-) async {
-  try {
-    double additionalAmount = 0.0;
-
-    // Parse additional payment amount if provided
-    if (additionalPayment.isNotEmpty) {
-      additionalAmount = double.tryParse(additionalPayment) ?? 0.0;
-
-      // Validate amount
-      double remainingAmount = sale.amount - (sale.paidAmount ?? 0);
-      if (additionalAmount > remainingAmount) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Amount cannot exceed remaining balance'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-    }
-
-    // Calculate new paid amount
-    double newPaidAmount = (sale.paidAmount ?? 0) + additionalAmount;
-
-    // Automatically set to paid if full amount is received
-    String finalStatus = paymentStatus;
-    if (newPaidAmount >= sale.amount) {
-      finalStatus = 'paid';
-      newPaidAmount = sale.amount; // Cap at total price
-    }
-    BranchService _shopService = BranchService();
-    // Update sale in database
-    await _shopService.updateSale(
-      Branch_Sale(
-        id: sale.id,
-        shopId: sale.shopId,
-        productName: sale.productName,
-        amount: newPaidAmount,
-        date: sale.date,
-        paymentMethod: paymentMethod,
-      ),
-    );
-
-    Navigator.pop(context);
-
-    // Show success message
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: Colors.white),
-            SizedBox(width: 12),
-            Text(
-              'Sale updated successfully!',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-        backgroundColor: Color(0xFF4CAF50),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
-  } catch (e) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Failed to update sale: $e'),
-        backgroundColor: Colors.red,
       ),
     );
   }

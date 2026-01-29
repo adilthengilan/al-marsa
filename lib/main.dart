@@ -6,12 +6,9 @@ import 'package:firebase_core/firebase_core.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-    final options = Firebase.app().options;
-print(" Connected to Firebase Project: ${options.projectId}");
-
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  final options = Firebase.app().options;
+  // print(" Connected to Firebase Project: ${options.projectId}");
 
   runApp(const MyApp());
 }
@@ -26,14 +23,12 @@ class MyApp extends StatelessWidget {
         final mediaQuery = MediaQueryData.fromView(View.of(context));
 
         return MediaQuery(
-          data: mediaQuery.copyWith(
-            textScaler: const TextScaler.linear(1.0), 
-          ),
+          data: mediaQuery.copyWith(textScaler: const TextScaler.linear(1.0)),
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             title: 'Al Marsa',
             theme: ThemeData(),
-            home: BottomNavBar()
+            home: BottomNavBar(),
           ),
         );
       },

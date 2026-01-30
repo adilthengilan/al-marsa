@@ -574,9 +574,9 @@ class _SalesPageState extends State<SalesPage>
         } else {
           // For history tab, filter by selected date
           sales = sales.where((sale) {
-            return sale.date.year == _selectedDate.year &&
-                sale.date.month == _selectedDate.month &&
-                sale.date.day == _selectedDate.day;
+            return sale.date.year == sale.date.year &&
+                sale.date.month == sale.date.month &&
+                sale.date.day == sale.date.day;
           }).toList();
         }
 
